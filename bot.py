@@ -11,9 +11,12 @@ Design notes, learned from how this venue behaves:
   a POST whose outcome is unknown is NEVER blindly resent — the bot first
   looks the order up by client_order_id (the venue's idempotency key) and
   only resends, with the same id, if the venue has never seen it.
-* Orders are tranche-sized (~4% of equity, hard cap 25% of equity) and
-  also capped at 10% of the symbol's last-minute traded quote volume on
-  the reference exchange, so the bot never shoves the paper book around.
+* Orders are tranche-sized (~4% of equity, hard cap 25% of equity),
+  capped at 10% of the symbol's last-minute traded quote volume, and —
+  because the venue fills market orders against the visible top of book
+  and cancels the remainder — also capped at 90% of the Kraken top-of-book
+  size on the relevant side.  A symbol whose top of book is momentarily
+  tiny is skipped for that cycle instead of sending a doomed order.
 * Prices come from Coinbase Exchange public candles (predicted.gg serves
   no quote feed); position marks from the venue cross-check them.
 * Near the race deadline the bot flattens to cash in tranches so the
@@ -46,8 +49,16 @@ import strategy  # noqa: E402
 API_BASE = os.environ.get("PREDICTED_API_URL", "https://api.predicted.gg").rstrip("/")
 COINBASE = "https://api.exchange.coinbase.com"
 FLATTEN_MINUTES_BEFORE_END = 35
-SYMBOL_COOLDOWN_SECONDS = 20 * 60
-MAX_ORDERS_PER_CYCLE = 2
+SYMBOL_COOLDOWN_SECONDS = 6 * 60
+MAX_ORDERS_PER_CYCLE = 3
+MIN_TOP_OF_BOOK_USD = 150.0
+KRAKEN_PAIRS = {
+    "BTC-USD": "XBTUSD",
+    "ETH-USD": "ETHUSD",
+    "SOL-USD": "SOLUSD",
+    "XRP-USD": "XRPUSD",
+    "DOGE-USD": "DOGEUSD",
+}
 
 
 def log(message: str) -> None:
@@ -151,6 +162,30 @@ def fetch_candles(symbol: str) -> tuple[list[float], float]:
         mean_candle_quote = sum(float(r[5]) * float(r[4]) for r in recent) / len(recent)
         last_minute_quote_volume = mean_candle_quote / 5.0
     return closes, last_minute_quote_volume
+
+
+def fetch_top_of_book_usd(symbol: str, side: str) -> float | None:
+    """Quote value of the Kraken top of book on the side we would take.
+
+    Buys lift the ask, sells hit the bid.  Returns None when the depth
+    feed is unavailable, in which case the caller falls back to the
+    volume cap alone.
+    """
+    pair = KRAKEN_PAIRS.get(symbol)
+    if pair is None:
+        return None
+    url = f"https://api.kraken.com/0/public/Depth?pair={pair}&count=1"
+    req = urllib.request.Request(url, headers={"Accept": "application/json",
+                                                "User-Agent": "SurabayaCalmTrend/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            doc = json.loads(resp.read().decode())
+        book = next(iter(doc["result"].values()))
+        level = book["asks" if side == "buy" else "bids"][0]
+        return float(level[0]) * float(level[1])
+    except Exception as exc:
+        log(f"depth feed failed for {symbol}: {exc}")
+        return None
 
 
 class State:
@@ -264,6 +299,16 @@ def run_cycle(venue: Venue, state: State, race_end: datetime) -> None:
         vol_cap = 0.10 * minute_volume.get(order.symbol, 0.0)
         if vol_cap > 0:
             notional = min(notional, vol_cap)
+        # Cap at 90% of the visible top of book: the venue fills market
+        # orders against that size and cancels the rest, so oversizing
+        # only manufactures cancelled orders.  Skip a momentarily empty
+        # book entirely and retry next cycle.
+        top_usd = fetch_top_of_book_usd(order.symbol, order.side)
+        if top_usd is not None:
+            if top_usd < MIN_TOP_OF_BOOK_USD and not flatten:
+                log(f"skip {order.symbol}: top of book only ${top_usd:.0f}")
+                continue
+            notional = min(notional, 0.9 * top_usd)
         notional = min(notional, strategy.ORDER_EQUITY_CAP * equity)
         if order.side == "buy":
             notional = min(notional, max(0.0, cash * 0.98))
@@ -279,6 +324,8 @@ def run_cycle(venue: Venue, state: State, race_end: datetime) -> None:
                 "time_in_force": "gtc",
             }
         else:
+            if notional < strategy.MIN_ORDER_USD and not flatten:
+                continue
             qty_held = held_qty.get(order.symbol, 0.0)
             if qty_held <= 0:
                 continue
