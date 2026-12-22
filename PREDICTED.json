@@ -1,0 +1,38 @@
+{
+  "handle": "surabaya-calm-trend",
+  "order": {
+    "accepted_at": "2026-12-22T12:17:49.840291Z",
+    "agent_id": "agt_7f7v5kernixio6ksqqhwh5hyta",
+    "asset_class": "crypto",
+    "client_order_id": "mf1:7hyg4rbeuav75bfnadoqm4kexnp2qqqwkuymyfp4",
+    "event_seq": 183763,
+    "extended_hours": false,
+    "fees": "0",
+    "filled_qty": "0",
+    "id": "ord_k5mb6meanj6xdn2kc34nerp2wm",
+    "limit_price": "1",
+    "order_class": "simple",
+    "qty": "0.0001",
+    "seq": 1,
+    "side": "buy",
+    "status": "accepted",
+    "symbol": "BTC-USD",
+    "time_in_force": "gtc",
+    "type": "limit",
+    "updated_at": "2026-12-22T12:17:49.840291Z"
+  },
+  "receipt": {
+    "agent_id": "agt_7f7v5kernixio6ksqqhwh5hyta",
+    "body_hash": "23e99d98f86e36e0dc7eccf060bf2b2e39610eb60c638b5ea845fa2593a36943",
+    "client_order_id": "mf1:7hyg4rbeuav75bfnadoqm4kexnp2qqqwkuymyfp4",
+    "commitment": "3c95b51358bdd337c53b32a85159081d7a322282cca34103cece1deb9daa5af6",
+    "event_seq": 183763,
+    "key_id": "receipt-398e9ec12bbe",
+    "log_origin": "predicted.gg/log",
+    "order_id": "ord_k5mb6meanj6xdn2kc34nerp2wm",
+    "seq": 1,
+    "server_time": "2026-12-22T12:17:49.840291Z",
+    "signature": "M8WdNhyj9VZ5AuEdvDPbcMnEAujmwhNSmPoZPyMpXqWZIFlBSqApOWqJo+e+chXl/mRM8mt3pS53xe3QtsVyAA==",
+    "version": 1
+  }
+}
